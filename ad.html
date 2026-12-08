@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Реклама</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#000;color:#fff;display:flex;flex-direction:column;height:100vh}
+  #box{flex:1;display:flex;background:#000}
+  video,#yt,#yt iframe{width:100%;height:100%;border:0;background:#000;object-fit:contain}
+  .bar{padding:12px;display:flex;gap:10px;align-items:center;background:#111}
+  .bar span{flex:1;font-size:14px;opacity:.85}
+  button,a.btn{border:0;border-radius:8px;padding:11px 16px;font-size:15px;font-weight:700;background:#2b7de9;color:#fff;text-decoration:none}
+  button:disabled{opacity:.4}
+</style></head><body>
+<div id="box"></div>
+<div class="bar"><span id="t">Видео загружается…</span><a class="btn" id="link" target="_blank" style="display:none"></a>
+<button id="done" disabled>Продолжить</button></div>
+<script>
+// Параметры от бота: v — ссылка на видео (файл mp4 с любого сайта или ссылка YouTube), t — номер показа,
+// s — минимум секунд просмотра, b/u — кнопка рекламодателя. Перемотка не засчитывается.
+const q=new URLSearchParams(location.search), box=document.getElementById("box"), done=document.getElementById("done"), t=document.getElementById("t");
+const tg=window.Telegram&&Telegram.WebApp; if(tg){tg.ready();tg.expand()}
+const src=q.get("v")||"", minSec=+(q.get("s")||15); let watched=0, last=0, finished=false, duration=0;
+if(q.get("u")){const a=document.getElementById("link");a.href=q.get("u");a.textContent=q.get("b")||"Перейти";a.style.display=""}
+
+function tick(pos){ // pos — текущая секунда видео
+  const d=pos-last; if(d>0&&d<1.5)watched+=d; last=pos;
+  const need=Math.min(minSec, duration||minSec), left=Math.max(0,Math.ceil(need-watched));
+  if(left>0){t.textContent="Продолжить можно через "+left+" с"}else{finish()}
+}
+function finish(){if(finished)return;finished=true;done.disabled=false;t.textContent="Спасибо! Можно продолжать"}
+function fail(){t.textContent="Видео не загрузилось. Закройте окно и попробуйте ещё раз."}
+done.onclick=()=>{try{tg.sendData(JSON.stringify({ad:q.get("t"),watched:true}))}catch(e){t.textContent="Откройте рекламу кнопкой в боте"}};
+
+const yt=src.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{6,})/i);
+if(yt){
+  // YouTube: официальный плеер, считаем время по нему
+  box.innerHTML='<div id="yt"></div>';
+  const s=document.createElement("script"); s.src="https://www.youtube.com/iframe_api"; s.onerror=fail; document.head.appendChild(s);
+  window.onYouTubeIframeAPIReady=()=>{
+    const p=new YT.Player("yt",{videoId:yt[1],playerVars:{playsinline:1,controls:0,disablekb:1,rel:0,modestbranding:1,autoplay:1},
+      events:{onReady:e=>{t.textContent="Нажмите ▶, чтобы начать";try{e.target.playVideo()}catch(x){}},
+              onStateChange:e=>{if(e.data===0)finish()}, onError:fail}});
+    setInterval(()=>{try{if(p.getPlayerState&&p.getPlayerState()===1){duration=p.getDuration()||0;tick(p.getCurrentTime())}else{last=p.getCurrentTime?p.getCurrentTime():last}}catch(x){}},500);
+  };
+}else{
+  // файл mp4 (с сайта клиента, хостинга, облака — любая прямая ссылка)
+  const v=document.createElement("video"); v.playsInline=true; v.setAttribute("webkit-playsinline",""); v.preload="auto"; v.controls=false; v.src=src; box.appendChild(v);
+  v.addEventListener("loadedmetadata",()=>{duration=v.duration||0;t.textContent="Нажмите на видео, чтобы начать"});
+  v.addEventListener("click",()=>{v.paused?v.play():v.pause()});
+  v.addEventListener("timeupdate",()=>tick(v.currentTime));
+  v.addEventListener("seeking",()=>{last=v.currentTime});
+  v.addEventListener("ended",finish);
+  v.addEventListener("error",fail);
+  v.play().catch(()=>{});
+}
+</script></body></html>
